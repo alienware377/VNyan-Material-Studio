@@ -56,6 +56,7 @@ namespace MaterialStudio
         void SetEnabled(bool on)
         {
             if (on == cfg.enabled) { UpdatePowerUi(); return; }
+            if (!on && BlockedByRecording("switching off")) { UpdatePowerUi(); return; }
             if (!on)
             {
                 // keep whatever was edited: turning off must never lose work
@@ -75,6 +76,7 @@ namespace MaterialStudio
                 if (boundAvatar != null)
                 {
                     recipe = LoadRecipe();
+                    InvalidateLooks();
                     if (recipe != null && cfg.autoApply) applied = ApplyRecipe(recipe);
                     IndexShippedVariants();
                     CheckVariants();
@@ -101,6 +103,7 @@ namespace MaterialStudio
         /// <summary>Every material back to how the model shipped; split copies merged back. Returns how many.</summary>
         int RestoreShipped()
         {
+            InvalidateLooks();
             variantBuildAt = -1f;
             missingVariant.Clear();
             variantWarning = "";

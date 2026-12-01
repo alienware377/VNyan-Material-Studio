@@ -26,6 +26,10 @@ namespace MaterialStudio
         {
             public Mesh mesh;
             public bool owned;              // our baked copy (destroy it) vs the avatar's own mesh (never)
+            public bool meshSpace;          // skinned bake left in mesh space: placed with localToWorldMatrix
+            public Mesh skinMesh;           // the shared mesh `skinned` was worked out for
+            public float skinAt = -10f;
+            public bool skinned;
             public Matrix4x4 toWorld;
             public float at = -1f;
             public float vertsAt = -2f;
@@ -172,8 +176,24 @@ namespace MaterialStudio
                 {
                     if (smr.sharedMesh == null) return null;
                     if (b.mesh == null) { b.mesh = new Mesh { name = "MS pick bake" }; b.owned = true; }
-                    smr.BakeMesh(b.mesh, true);   // posed, scale applied: world = TRS(pos, rot, 1)
-                    b.toWorld = Matrix4x4.TRS(r.transform.position, r.transform.rotation, Vector3.one);
+                    // BakeMesh(mesh, true) divides the renderer's scale out, so it belongs with the
+                    // full localToWorldMatrix. BakeMesh(mesh, false) keeps the scale in and is placed
+                    // by position and rotation alone, but only when Unity really skins the renderer:
+                    // with no bones or no bone weights both calls give plain mesh space. (Measured on
+                    // Unity 2022.3, which VNyan runs, whatever the docs suggest.) BakeMesh(mesh, true)
+                    // with TRS(pos, rot, 1) is only right at scale 1, so unscaled renderers keep
+                    // exactly that. Scaled ones bake at world size when skinned, which keeps the hit
+                    // test in metres, and use the full matrix otherwise. A mirrored scale cannot be
+                    // put back by TRS, so those always use the full matrix.
+                    int scale = ScaleKind(r.transform);
+                    bool skinned = scale != 0 && Skinned(smr, b);
+                    bool worldSize = scale == 1 && skinned;
+                    smr.BakeMesh(b.mesh, !worldSize);
+                    b.meshSpace = scale == 2 || (scale == 1 && !worldSize);
+                    b.toWorld = b.meshSpace ? r.localToWorldMatrix : Matrix4x4.TRS(r.transform.position, r.transform.rotation, Vector3.one);
+                    // an unskinned bake comes back with empty bounds, which lets DrawMesh cull the
+                    // outline whenever the pivot is off screen
+                    if (scale != 0 && !skinned) b.mesh.RecalculateBounds();
                     if (b.tris == null || b.tris.Length != b.mesh.subMeshCount) b.tris = Tris(b.mesh);
                 }
                 else
@@ -190,6 +210,38 @@ namespace MaterialStudio
                 return b;
             }
             catch { return null; }
+        }
+
+        /// <summary>
+        /// 0: unscaled (every axis within 1e-4 of 1), or flattened / NaN, which keep the plain bake.
+        /// 1: scaled, every axis above 1e-5 (the rule the Soft Body Suite proxies use).
+        /// 2: mirrored, some axis below -1e-5 and none near zero.
+        /// </summary>
+        static int ScaleKind(Transform t)
+        {
+            Vector3 s = t.lossyScale;
+            if (Mathf.Abs(s.x - 1f) < 1e-4f && Mathf.Abs(s.y - 1f) < 1e-4f && Mathf.Abs(s.z - 1f) < 1e-4f) return 0;
+            if (s.x > 1e-5f && s.y > 1e-5f && s.z > 1e-5f) return 1;
+            if (Mathf.Abs(s.x) > 1e-5f && Mathf.Abs(s.y) > 1e-5f && Mathf.Abs(s.z) > 1e-5f) return 2;
+            return 0;   // flattened, or NaN (every compare is false)
+        }
+
+        /// <summary>
+        /// Whether Unity really skins the renderer, so BakeMesh(mesh, false) carries its scale.
+        /// It needs bone weights, bind poses and at least one bone per bind pose; a blend-shape-only
+        /// mesh, or one with too few bones, is drawn unskinned. Reading the bones allocates, so the
+        /// answer is kept for two seconds, or until the renderer gets another mesh.
+        /// </summary>
+        static bool Skinned(SkinnedMeshRenderer smr, Baked b)
+        {
+            Mesh m = smr.sharedMesh;
+            float now = Time.unscaledTime;
+            if (ReferenceEquals(m, b.skinMesh) && now - b.skinAt < 2f) return b.skinned;
+            int poses = m.bindposeCount;
+            b.skinned = m.HasVertexAttribute(UnityEngine.Rendering.VertexAttribute.BlendIndices) && poses > 0 && smr.bones.Length >= poses;
+            b.skinMesh = m;
+            b.skinAt = now;
+            return b.skinned;
         }
 
         static int[][] Tris(Mesh m)
@@ -249,6 +301,7 @@ namespace MaterialStudio
             // more materials than submeshes: the extras draw over the last submesh
             Material m = ms[Mathf.Min(hoverSub, ms.Length - 1)];
             MatEntry e = reg.EntryFor(m);
+            if (e == null && BlockedByRecording("picking a part that was added since the avatar loaded")) return;
             if (e == null) { reg.Bind(boundAvatar); e = reg.EntryFor(m); }
             if (e == null) return;
             bool add = Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift)
@@ -296,8 +349,8 @@ namespace MaterialStudio
             Baked b = Bake(r, fresh ? 0f : selectAge);
             if (b == null || b.mesh == null || b.mesh.subMeshCount == 0) return;
             int sub = Mathf.Min(slot, b.mesh.subMeshCount - 1);
-            // follow the avatar between bakes
-            Matrix4x4 m = r is SkinnedMeshRenderer ? Matrix4x4.TRS(r.transform.position, r.transform.rotation, Vector3.one) : r.localToWorldMatrix;
+            // follow the avatar between bakes, placed the way Bake chose for this mesh
+            Matrix4x4 m = r is SkinnedMeshRenderer && !b.meshSpace ? Matrix4x4.TRS(r.transform.position, r.transform.rotation, Vector3.one) : r.localToWorldMatrix;
             Graphics.DrawMesh(b.mesh, m, mat, r.gameObject.layer, cam, sub);
         }
     }

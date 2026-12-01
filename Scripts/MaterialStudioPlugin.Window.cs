@@ -23,7 +23,7 @@ namespace MaterialStudio
         RectTransform listContent;
         ScrollRect listScroll;
         string selectedRendererPath;
-        readonly string[] tabNames = { "Properties", "Shader", "Packages", "Export", "Settings" };
+        readonly string[] tabNames = { "Properties", "Shader", "Packages", "Export", "Settings", "Looks" };
         readonly List<Button> tabButtons = new List<Button>();
         readonly List<RectTransform> tabPanels = new List<RectTransform>();
         int currentTab;
@@ -87,7 +87,7 @@ namespace MaterialStudio
             hint.color = Ui.TextDim;
 
             // ---- right: tabs ----
-            float tw = (RightW - 4f * 4f) / tabNames.Length;
+            float tw = (RightW - 4f * (tabNames.Length - 1)) / tabNames.Length;
             for (int i = 0; i < tabNames.Length; i++)
             {
                 int idx = i;
@@ -122,6 +122,7 @@ namespace MaterialStudio
         void RebuildTab()
         {
             if (window == null || currentTab < 0 || currentTab >= tabPanels.Count) return;
+            SuspendLive();
             tips.Hide();
             try
             {
@@ -132,6 +133,7 @@ namespace MaterialStudio
                     case 2: BuildPackagesTab(tabPanels[2]); break;
                     case 3: BuildExportTab(tabPanels[3]); break;
                     case 4: BuildSettingsTab(tabPanels[4]); break;
+                    case LooksTab: if (!BuildOffPage(tabPanels[LooksTab])) BuildLooksTab(tabPanels[LooksTab]); break;
                 }
             }
             catch (Exception e) { Debug.LogWarning(LOG + "tab build failed: " + e); }
@@ -158,6 +160,7 @@ namespace MaterialStudio
         void RebuildList()
         {
             if (listContent == null) return;
+            SuspendLive();
             float keep = listScroll != null ? listScroll.verticalNormalizedPosition : 1f;
             Ui.Clear(listContent);
             if (avatarLabel != null)

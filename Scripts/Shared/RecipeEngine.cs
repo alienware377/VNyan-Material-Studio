@@ -19,6 +19,7 @@ namespace MaterialStudio
         public string renderType = "";
         public string originalShaderTag = "";   // Poiyomi lock: the shader it was locked from
         public string originalKeywordsTag = ""; // Poiyomi lock: the keywords it was compiled with
+        public string softDentTag = "";         // "1" = lock it with the soft dent hook
         public readonly Dictionary<string, float> floats = new Dictionary<string, float>();
         public readonly Dictionary<string, Color> colors = new Dictionary<string, Color>();
         public readonly Dictionary<string, Vector4> vectors = new Dictionary<string, Vector4>();
@@ -38,6 +39,7 @@ namespace MaterialStudio
             s.renderType = m.GetTag("RenderType", false, "");
             s.originalShaderTag = m.GetTag("OriginalShader", false, "");
             s.originalKeywordsTag = m.GetTag("OriginalKeywords", false, "");
+            s.softDentTag = m.GetTag(RecipeEngine.SoftDentTag, false, "");
             Shader sh = m.shader;
             if (sh == null) return s;
             int n = sh.GetPropertyCount();
@@ -100,6 +102,7 @@ namespace MaterialStudio
             }
             if (m.GetTag("OriginalShader", false, "") != originalShaderTag) m.SetOverrideTag("OriginalShader", originalShaderTag);
             if (m.GetTag("OriginalKeywords", false, "") != originalKeywordsTag) m.SetOverrideTag("OriginalKeywords", originalKeywordsTag);
+            if (m.GetTag(RecipeEngine.SoftDentTag, false, "") != softDentTag) m.SetOverrideTag(RecipeEngine.SoftDentTag, softDentTag);
             // GetTag falls back to the shader's own tag; writing that back as an override would
             // pin it across a later shader switch, so only override a real difference
             if (m.GetTag("RenderType", false, "") != renderType) m.SetOverrideTag("RenderType", renderType);
@@ -112,6 +115,8 @@ namespace MaterialStudio
     public static class RecipeEngine
     {
         const float Eps = 1e-5f;
+        /// <summary>Override tag: "1" = lock this material with the soft dent hook (the SoftDent plugin).</summary>
+        public const string SoftDentTag = "SoftDent";
 
         /// <summary>
         /// Property kind, robust across Unity versions. 2021.1+ has a real Integer type
@@ -205,6 +210,8 @@ namespace MaterialStudio
             string rt = cur.GetTag("RenderType", false, "");
             if (shaderChanged ? rt.Length > 0 : rt != orig.renderType)
                 e.tags.Add(new NamedString("RenderType", rt));
+            string sd = cur.GetTag(SoftDentTag, false, "");
+            if (sd != orig.softDentTag) e.tags.Add(new NamedString(SoftDentTag, sd));
 
             if (sh == null) return e.IsEmpty ? null : e;
             int n = sh.GetPropertyCount();
@@ -419,7 +426,7 @@ namespace MaterialStudio
             var keep = new List<NamedString>();
             string rt = m.GetTag("RenderType", false, "");
             if (rt.Length > 0 && rt != ShaderTag(m.shader, "RenderType")) keep.Add(new NamedString("RenderType", rt));
-            foreach (string t in new[] { "OriginalShader", "OriginalShaderGUID", "OriginalKeywords", "thry_rename_suffix" })
+            foreach (string t in new[] { "OriginalShader", "OriginalShaderGUID", "OriginalKeywords", "thry_rename_suffix", SoftDentTag })
                 keep.Add(new NamedString(t, m.GetTag(t, false, "")));
             if (m.shader != null)
             {

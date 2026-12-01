@@ -61,6 +61,20 @@ namespace MaterialStudio
                 tips.Chip((RectTransform)la.transform, "LockAll", "Lock & optimise every unlocked Poiyomi material on this avatar in one go.", false);
                 y += 36f;
             }
+            if (locked || IsUnlockedPoiyomi(m))
+            {
+                bool want = m.GetTag(RecipeEngine.SoftDentTag, false, "") == "1";
+                bool has = HasSoftDentHook(m);
+                Toggle sd = Ui.Check("Toggle_SoftDent", P, "Soft dent", 10, y, 110, 22, want, delegate (bool v) { SetSoftDent(v); });
+                tips.Chip((RectTransform)sd.transform, "SoftDent", "Lets the SoftDent plugin press hands and fingers into this material (skin, and the clothes over it). " +
+                    "It is built into the locked shader, so ticking or unticking locks the selected materials again in the background. " +
+                    "Without the SoftDent plugin it does nothing and looks the same. Leave it off for hair, jewellery and other thin parts.", false);
+                string st = want ? (has ? "on: built into the locked shader" : (locked ? "on, but this lock does not have it yet: lock again" : "on: lock & optimise to build it in"))
+                                 : (has ? "off, but this lock still has it: lock again to remove it" : "off");
+                Text sdt = Ui.Label("SoftDentNote", P, st, 124, y, pw - 134, 22, 10, TextAnchor.MiddleLeft);
+                sdt.color = want != has ? Ui.Warn : Ui.TextDim;
+                y += 26f;
+            }
             if (variantWarning.Length > 0)
             {
                 Text vw = Ui.Label("VariantNote", P, variantWarning, 10, y, pw - 20, 30, 10, TextAnchor.UpperLeft);

@@ -68,6 +68,7 @@ namespace MaterialStudio
 
         void IndexShippedVariants()
         {
+            SuspendLive();
             shippedSets.Clear();
             featureKw.Clear();
             foreach (MatEntry e in reg.entries)
@@ -99,6 +100,7 @@ namespace MaterialStudio
         /// <summary>Finds materials asking for a missing combination and fixes what it can right away.</summary>
         void CheckVariants()
         {
+            SuspendLive();
             variantWarning = "";
             missingVariant.Clear();
             if (!cfg.enabled) { variantBuildAt = -1f; return; }   // switched off: shipped materials, nothing to compile
@@ -162,6 +164,7 @@ namespace MaterialStudio
         /// <summary>After a compile: hand every waiting material its real keywords, then re-check.</summary>
         void FinishVariantBuild(bool ok)
         {
+            InvalidateLooks();
             foreach (var kv in new List<KeyValuePair<Material, string[]>>(pendingKw))
                 if (kv.Key != null) kv.Key.shaderKeywords = kv.Value;
             pendingKw.Clear();

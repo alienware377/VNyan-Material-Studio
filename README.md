@@ -41,6 +41,13 @@ VNyan and VSeeFace both load it. Warudo character mods (`.warudo`) can be export
   **Lock & optimise** (Poiyomi's own optimizer) from inside VNyan, or **Lock all Poiyomi** in
   one go. Tick **L** on values you want to keep changing after locking. Poiyomi is never
   swapped for MToon.
+- **Soft dent** for the [Soft Dent](https://github.com/alienware377/VNyan-SoftBody-Suite)
+  plugin: tick it on the skin (and the clothes over it) and the material is locked again with
+  a small vertex addition that lets your avatar's fingers press into it. It does nothing
+  without Soft Dent, and exports keep it.
+- **Looks.** Record a set of material changes under a name, and
+  [Pose Studio](https://github.com/alienware377/VNyan-PoseStudio) (v2.7.0 or newer) toggles and
+  animations can fade to it or switch to it live. Your normal edits are not touched.
 - **On switch** in the title bar. Off shows the model's original materials, saves nothing
   and pauses editing and background work; your edits stay in their file and come back when
   you turn it on.
@@ -79,7 +86,7 @@ VNyan and VSeeFace both load it. Warudo character mods (`.warudo`) can be export
 
 ## Install
 
-1. Download **`VNyan-Material-Studio-v1.1.1.zip`** from
+1. Download **`VNyan-Material-Studio-v1.2.0.zip`** from
    [Releases](https://github.com/alienware377/VNyan-Material-Studio/releases) and unzip it.
 2. Close VNyan.
 3. Run **`install.bat`**. It looks for your VNyan folder by itself (a running VNyan, VNyan's own
@@ -104,6 +111,7 @@ materials; click a material (or use **Pick on model**) and edit it on the tabs:
 | **Packages** | Pick your VSF SDK project, add shader `.unitypackage`s (or shader folders), tick the shaders you want, press **Build shader bundle**. Unity runs in the background; VNyan stays usable. |
 | **Export** | Build a new `.vsfavatar` with your edits applied, from this avatar's file, from its prefab in its Unity project, or from a `.warudo` mod. Options: include Weight Studio's live weight paint, keep Poiyomi locked where it is locked now, include unused assets from the original file (on by default), and load the new avatar in VNyan when done. |
 | **Settings** | Apply saved edits on load, save automatically, compile missing shader features automatically, show hidden properties, Unity editor override, the saved-edits folder, Reset ALL materials, and the message log. |
+| **Looks** | Record, preview, rename and copy looks for Pose Studio (see below). |
 
 ### Locked Poiyomi
 
@@ -114,14 +122,36 @@ bundle*, then press **Unlock for editing**. When you are done, **Lock & optimise
 again. The export keeps each Poiyomi material locked or unlocked exactly as it is in VNyan
 (turn that option off on *Export* to export everything unlocked).
 
+**Soft dent** (Properties tab, Poiyomi only) is built into the locked shader, so ticking or
+unticking it locks the selected materials again in the background. Dent and non-dent
+materials never share a locked shader. If a shader will not compile with the dent added, it
+is locked without it and the log says so. Poiyomi's own Lock In button in Unity does not add
+the dent; lock from Material Studio, or export from it.
+
 Before locking, the export works out from each material's values which features it uses. If
 a lock would leave one out (it would look flat), nothing is written and the log names the
 material; with that option off it exports unlocked, with every feature.
 
+### Looks
+
+On the **Looks** tab press **Record**, change materials with the normal tools, then press
+**Save look**. Only what changed goes into the look, and the avatar goes back to normal. **From my
+current edits** makes a look out of everything edited so far. In Pose Studio, **+ Material Look**
+adds it to a toggle or an animation; the slider on each row of the Looks tab previews it.
+
+Colours, numbers and tiling fade. Textures, shaders, switches and dropdowns flip halfway, and a
+look that changes the shader is either fully on or off. Values baked into a locked Poiyomi
+shader do not show in a look: unlock the material while recording, or tick **L** on the value
+and lock it first. Looks are paused while you record and
+while the Properties or Shader tab is open, so the sliders always show your normal edits. They
+belong to one model file (**Copy looks from another model** brings them over) and are not part of
+an exported `.vsfavatar`.
+
 ### Where your edits are kept
 
 `%USERPROFILE%\AppData\LocalLow\Suvidriel\VNyan\MaterialStudio\Recipes\`: one `.json` per
-model plus a folder for textures you loaded from files. *Settings > Open folder* opens it.
+model plus a folder for textures you loaded from files. *Settings > Open folder* opens it. Looks
+are in the `Looks` folder beside it.
 
 ### Works with other plugins and exporters
 

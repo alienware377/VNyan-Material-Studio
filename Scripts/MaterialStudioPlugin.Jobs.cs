@@ -22,6 +22,25 @@ namespace MaterialStudio
 
         // ------------------------------------------------------------------ log pane
 
+        /// <summary>
+        /// Replaces a "... in the background" status line once the job queue is empty, so the
+        /// title bar does not keep saying a job is running. Other status text is left alone.
+        /// </summary>
+        void ClearJobStatus()
+        {
+            if (statusLabel == null || statusLabel.text.IndexOf("in the background", StringComparison.Ordinal) < 0) return;
+            string st = runner.status ?? "";
+            if (st.StartsWith("failed", StringComparison.Ordinal)) SetStatus("That job failed. The log on the Packages tab says why.");
+            else if (st == "cancelled") SetStatus("Cancelled.");
+            else SetStatus("Done.");
+        }
+
+        void OnJobsFinished()
+        {
+            ClearJobStatus();
+            if (window != null && window.activeSelf && (currentTab == 2 || currentTab == 3)) RebuildTab();
+        }
+
         void TickJobsUi()
         {
             if (jobLog == null || (currentTab != 2 && currentTab != 3)) return;
@@ -200,7 +219,7 @@ namespace MaterialStudio
             Button bb = Ui.Button("Button_Build", c, runner.Busy ? "Working..." : "Build shader bundle", 8, y, 180, 28, StartShaderBuild);
             tips.Chip((RectTransform)bb.transform, "Build", "Runs Unity in the background: sets up the project, imports new packages, then compiles the ticked shaders (with the exact features your materials use) into a bundle VNyan loads right away. " +
                 "First run takes several minutes. VNyan stays usable.", false);
-            Ui.Button("Button_Cancel", c, "Cancel", 194, y, 80, 28, delegate { runner.Cancel(); RebuildTab(); });
+            Ui.Button("Button_Cancel", c, "Cancel", 194, y, 80, 28, delegate { runner.Cancel(); ClearJobStatus(); RebuildTab(); });
             y += 36f;
             Ui.SetContentHeight(c, y);
         }
@@ -242,6 +261,7 @@ namespace MaterialStudio
 
         List<ShaderRequest> BuildRequests()
         {
+            SuspendLive();
             var map = new Dictionary<string, ShaderRequest>();
             Func<string, ShaderRequest> get = delegate (string n)
             {
@@ -277,6 +297,16 @@ namespace MaterialStudio
                     requestedKey[e.mat] = new KeywordSet(WantedKeywords(sh, wantKw)).Key();
                 }
             }
+            AddLookVariants(get);
+            if (Recording)
+                foreach (MatSnapshot b in rec.before.Values)
+                {
+                    // the normal state comes back after the recording, so its shader must stay in the bundle
+                    if (b.shader == null || !catalog.IsBundleShader(b.shader)) continue;
+                    var set = new KeywordSet(WantedKeywords(b.shader, b.keywords));
+                    ShaderRequest r = get(b.shaderName);
+                    if (!r.variants.Exists(delegate (KeywordSet x) { return x.Key() == set.Key(); })) r.variants.Add(set);
+                }
             return new List<ShaderRequest>(map.Values);
         }
 
@@ -457,10 +487,18 @@ namespace MaterialStudio
         /// <summary>Swap in a freshly built shader bundle and re-point materials at its shaders.</summary>
         void LoadNewBundle(string path)
         {
+            InvalidateLooks();
             var log = new List<string>();
             var oldUsers = new List<KeyValuePair<Material, string>>();
             foreach (MatEntry e in reg.entries)
                 if (e.mat != null && catalog.IsBundleShader(e.mat.shader)) oldUsers.Add(new KeyValuePair<Material, string>(e.mat, e.mat.shader.name));
+            // a recording puts its snapshots back at the end: they must name the new build's shaders too
+            var oldSnaps = new List<MatSnapshot>();
+            if (Recording)
+            {
+                foreach (MatSnapshot s in rec.before.Values) if (catalog.IsBundleShader(s.shader)) oldSnaps.Add(s);
+                foreach (MatSnapshot s in rec.worn.Values) if (catalog.IsBundleShader(s.shader)) oldSnaps.Add(s);
+            }
             if (!catalog.LoadBundleFile(path, log)) { foreach (string l in log) runner.Log(l); return; }
             try { File.WriteAllText(ShaderCatalog.ActiveFile, Path.GetFileName(path)); } catch { }
             foreach (string l in log) runner.Log(l);
@@ -470,6 +508,11 @@ namespace MaterialStudio
             {
                 Shader ns = catalog.Find(kv.Value);
                 if (ns != null && ns != kv.Key.shader) { RecipeEngine.SwapShaderKeepTags(kv.Key, ns); moved++; }
+            }
+            foreach (MatSnapshot s in oldSnaps)
+            {
+                Shader ns = catalog.FindBundleShader(s.shaderName);
+                if (ns != null) s.shader = ns;
             }
             ShaderLayout.ClearCache();
             if (moved > 0) runner.Log("Moved " + moved + " material(s) onto the new build.");
@@ -572,7 +615,7 @@ namespace MaterialStudio
             Button ex = Ui.Button("Button_Export", c, runner.Busy ? "Working..." : "Export .vsfavatar", 8, y, 180, 30, StartExport);
             tips.Chip((RectTransform)ex.transform, "Export", "Saves your edits, snapshots live weights, then has Unity rebuild the avatar with everything applied, using the same settings as the VSF SDK's own exporter. " +
                 (ExportKind == "warudo" ? "A file made from a .warudo mod loads in VNyan (VSeeFace's older Unity cannot open it)." : "VNyan and VSeeFace both load the result."), false);
-            Ui.Button("Button_CancelEx", c, "Cancel", 194, y, 80, 30, delegate { runner.Cancel(); RebuildTab(); });
+            Ui.Button("Button_CancelEx", c, "Cancel", 194, y, 80, 30, delegate { runner.Cancel(); ClearJobStatus(); RebuildTab(); });
             y += 40f;
 
             Section(c, "Other exporters", y, w); y += 24f;
@@ -668,6 +711,7 @@ namespace MaterialStudio
 
         void StartExport()
         {
+            if (BlockedByRecording("exporting")) return;
             if (runner.Busy) { SetStatus("A job is already running."); return; }
             if (boundAvatar == null) { runner.Log("Load the avatar in VNyan first."); RebuildTab(); return; }
             SaveRecipe();

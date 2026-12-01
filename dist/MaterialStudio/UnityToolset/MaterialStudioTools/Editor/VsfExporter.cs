@@ -156,6 +156,7 @@ namespace MaterialStudio.EditorTools
                                       (job.includeUnusedAssets ? "." : " (Include unused assets is off, so those textures are not in the file)."));
                 }
                 else if (job.relockPoiyomi) res.notes.Add("No Poiyomi material is locked, so none were locked.");
+                SoftDentHook.NoteUnlocked(inst, res.notes);
 
                 // ---- 7. check + build like the VSF SDK
                 string hollow = FindNonAssets(inst);
@@ -693,6 +694,9 @@ namespace MaterialStudio.EditorTools
                 foreach (string k in expected[m]) if (declared.Contains(k) && !defines.Contains(k) && used.Contains(k)) missing.Add(k);
                 if (missing.Count > 0) fail(m, "its locked shader lacks " + string.Join(", ", missing.ToArray()));
             }
+            var dentable = new List<Material>();
+            foreach (Material m in toLock) if (!why.ContainsKey(m)) dentable.Add(m);
+            SoftDentHook.PatchLocked(dentable, notes);
             foreach (Material m in mats)
                 if (!why.ContainsKey(m) && lockedKeywords != null && m.shader != null && m.shader.name.StartsWith("Hidden/", StringComparison.Ordinal))
                     lockedKeywords[m] = expected[m];
@@ -733,6 +737,8 @@ namespace MaterialStudio.EditorTools
                     if (m.GetTag(pn + "Animated", false, "") == "2") rename = true;
                 }
             if (rename) sb.Append('|').Append(m.name).Append('|').Append(m.GetInstanceID());
+            // a soft dent material gets its own locked shader, so the hook never reaches one without it
+            if (SoftDentHook.Wants(m)) sb.Append("|softdent");
             return sb.ToString();
         }
 

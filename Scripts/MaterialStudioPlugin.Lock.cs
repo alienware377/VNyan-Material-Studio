@@ -30,7 +30,8 @@ namespace MaterialStudio
         {
             Material m = e.mat;
             var r = new LockRequest { id = e.id, shader = m.shader.name, renderQueue = m.renderQueue };
-            r.keywords.AddRange(m.shaderKeywords ?? new string[0]);
+            // what it wants, not what it shows while a feature waits for its compile
+            r.keywords.AddRange(DesiredKeywords(m) ?? new string[0]);
             MatSnapshot s = MatSnapshot.Capture(m);
             foreach (var kv in s.floats) r.floats.Add(new NamedFloat(kv.Key, kv.Value));
             foreach (var kv in s.colors) r.colors.Add(new NamedColor(kv.Key, kv.Value));
@@ -45,13 +46,71 @@ namespace MaterialStudio
             foreach (var kv in s.animTags) r.tags.Add(new NamedString(kv.Key + "Animated", kv.Value));
             string rt = m.GetTag("RenderType", false, "");
             if (rt.Length > 0) r.tags.Add(new NamedString("RenderType", rt));
+            if (s.softDentTag == "1") r.tags.Add(new NamedString(RecipeEngine.SoftDentTag, "1"));
             return r;
+        }
+
+        /// <summary>The material's current shader carries the current soft dent hook (version 2 has the clap wave).</summary>
+        static bool HasSoftDentHook(Material m)
+        {
+            return m != null && m.shader != null && m.HasProperty("_SoftDentAmount")
+                && m.HasProperty("_SoftDentVersion") && m.GetFloat("_SoftDentVersion") >= 2f;
+        }
+
+        /// <summary>
+        /// Soft dent on or off for the selected Poiyomi materials. The hook is compiled into the
+        /// locked shader, so materials whose lock does not match are unlocked (no Unity needed)
+        /// and locked again in the background.
+        /// </summary>
+        void SetSoftDent(bool on)
+        {
+            if (!CanEdit()) { RefreshAll(); return; }
+            var mats = new List<Material>();
+            foreach (MatEntry e in selection)
+                if (e.mat != null && UsesThryLock(e.mat) && !mats.Contains(e.mat)) mats.Add(e.mat);
+            if (mats.Count == 0) { SetStatus("Soft dent works on Poiyomi materials only."); RefreshAll(); return; }
+            if (runner.Busy) { SetStatus("A job is already running; try again when it finishes."); RefreshAll(); return; }
+            bool relock = false;
+            foreach (Material m in mats)
+                if ((on && IsUnlockedPoiyomi(m)) || (RecipeEngine.IsLockedPoiyomi(m) && HasSoftDentHook(m) != on)) relock = true;
+            if (relock)
+            {
+                // the lock job must be able to start, or the materials would be left unlocked
+                AutoPickSeedProject();
+                string project = WorkProject;
+                bool can = !string.IsNullOrEmpty(project) && PickEditor(project) != null && CheckNotOpen(project);
+                if (!can)
+                {
+                    SetStatus("Soft dent locks the material again, and that needs Unity and your VSF SDK project: see the log on Packages.");
+                    ShowTab(2);
+                    return;
+                }
+            }
+            BeginEdit(on ? "soft dent on" : "soft dent off", mats);
+            foreach (Material m in mats) m.SetOverrideTag(RecipeEngine.SoftDentTag, on ? "1" : "");
+            MarkDirty();
+
+            if (!relock) { SetStatus("Soft dent " + (on ? "on" : "off") + " for " + mats.Count + " material(s); their locked shaders already match."); RefreshAll(); return; }
+
+            bool needUnlock = false;
+            foreach (Material m in mats) if (RecipeEngine.IsLockedPoiyomi(m) && HasSoftDentHook(m) != on) needUnlock = true;
+            if (needUnlock) UnlockPoiyomi();
+            int ready = 0;
+            foreach (Material m in mats) if (IsUnlockedPoiyomi(m)) ready++;
+            if (ready == 0)
+            {
+                SetStatus("Soft dent needs these materials locked again, and that needs the full Poiyomi shader: add your Poiyomi .unitypackage on Packages, then Build.");
+                RefreshAll();
+                return;
+            }
+            StartLock(false);
         }
 
         /// <summary>Locks the selected unlocked Poiyomi materials (or every one on the avatar).</summary>
         void StartLock(bool all)
         {
             if (runner.Busy) { SetStatus("A job is already running; try again when it finishes."); return; }
+            SuspendLive();
             var entries = new List<MatEntry>();
             foreach (MatEntry e in all ? reg.entries : selection)
                 if (e.mat != null && IsUnlockedPoiyomi(e.mat) && !entries.Contains(e)) entries.Add(e);
@@ -88,6 +147,9 @@ namespace MaterialStudio
             SetJob("Locking " + entries.Count + " Poiyomi material(s)",
                    string.Join(", ", lockNames.ToArray()) + (entries.Count > lockNames.Count ? " +" + (entries.Count - lockNames.Count) + " more" : "") + "   (you can keep editing)",
                    "locked and optimised");
+            // a lock asked for while recording belongs to that recording only
+            RecSession forRec = rec;
+            lockInRecording = Recording;
             runner.Enqueue(new UnityStep
             {
                 title = "Locking " + entries.Count + " Poiyomi material(s)",
@@ -97,7 +159,9 @@ namespace MaterialStudio
                 resultPath = job.resultPath,
                 onDone = delegate (UnityStep st, MSResult r)
                 {
+                    lockInRecording = false;
                     if (!r.ok || string.IsNullOrEmpty(r.output)) { SetStatus("Locking failed; see the log on the Packages tab."); return; }
+                    if (forRec != rec) { SetStatus("Locking finished, but recording was started or ended meanwhile, so nothing was changed. Lock again."); return; }
                     ApplyLocked(Path.Combine(ShaderCatalog.LockDir, r.output), sent);
                 }
             });
@@ -105,8 +169,11 @@ namespace MaterialStudio
             RefreshAll();
         }
 
+        bool lockInRecording;
+
         void ApplyLocked(string bundlePath, Dictionary<string, MatSnapshot> sent)
         {
+            InvalidateLooks();
             var log = new List<string>();
             LockManifest man = catalog.LoadLockBundle(bundlePath, log);
             foreach (string l in log) runner.Log(l);

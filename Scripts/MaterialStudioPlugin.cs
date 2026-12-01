@@ -58,7 +58,7 @@ namespace MaterialStudio
     public partial class MaterialStudioPlugin : MonoBehaviour, VNyanInterface.IButtonClickedHandler
     {
         public const string LOG = "[MaterialStudio] ";
-        public const string VERSION = "v1.1.1";
+        public const string VERSION = "v1.2.0";
         // GitHub repo the update check reads
         public const string REPO = "alienware377/VNyan-Material-Studio";
         const string BUTTON = "Material Studio";
@@ -125,7 +125,7 @@ namespace MaterialStudio
             catalog.LoadWorkspaceCatalog(CatalogPath);
             foreach (string l in log) Note(l);
 
-            runner.onFinishedAll = delegate { if (window != null && window.activeSelf && (currentTab == 2 || currentTab == 3)) RebuildTab(); };
+            runner.onFinishedAll = OnJobsFinished;
             try { BuildWindow(); }
             catch (Exception e) { Debug.LogError(LOG + "window build failed: " + e); }
             // update badge sits left of Undo; the status line makes room for it
@@ -156,6 +156,8 @@ namespace MaterialStudio
         void OnDestroy()
         {
             Font.textureRebuilt -= OnFontRebuilt;
+            LeaveRecording("VNyan is closing");
+            SuspendLive();
             if (dirty && cfg.autoSave) SaveRecipe();
             if (Instance == this) Instance = null;
         }
@@ -174,6 +176,7 @@ namespace MaterialStudio
                 PowerFileTick();
                 runner.Tick();
                 TickVariantBuild();
+                TickLookBuild();
                 TickBanner();
                 if (saveAt > 0f && Time.unscaledTime >= saveAt) { saveAt = -1f; if (cfg.autoSave) SaveRecipe(); }
                 if (window != null && window.activeSelf)
@@ -214,7 +217,12 @@ namespace MaterialStudio
             if (cur == boundAvatar && boundAvatar != null) return;
             // The avatar is changing (or already gone): save NOW, while the edited materials
             // are still around. VNyan's cached template keeps them alive past the GameObject.
-            if ((object)boundAvatar != null && dirty && cfg.autoSave) SaveRecipe();
+            if ((object)boundAvatar != null)
+            {
+                LeaveRecording("the avatar changed");
+                SuspendLive();
+                if (dirty && cfg.autoSave) SaveRecipe();
+            }
             if (cur == null)
             {
                 if (boundAvatar != null || (object)boundAvatar != null) { Unbind(); RefreshAll(); }
@@ -229,6 +237,7 @@ namespace MaterialStudio
 
         void TryBindNow()
         {
+            if (BlockedByRecording("rebinding")) return;
             GameObject cur = null;
             try { cur = VNyanInterface.VNyanInterface.VNyanAvatar.getAvatarObject() as GameObject; } catch { }
             if (cur != null) Bind(cur);
@@ -236,6 +245,11 @@ namespace MaterialStudio
 
         void Unbind()
         {
+            LeaveRecording("the avatar changed");
+            InvalidateLooks();
+            looks = new LookFile();
+            looksVersion++;
+            SetPreview(null);
             if (dirty && cfg.autoSave) SaveRecipe();
             boundAvatar = null;
             reg.Bind(null);
@@ -247,6 +261,8 @@ namespace MaterialStudio
 
         void Bind(GameObject avatar)
         {
+            LeaveRecording("the avatar changed");
+            InvalidateLooks();
             if (dirty && (object)boundAvatar != null && cfg.autoSave) SaveRecipe();
             boundAvatar = avatar;
             pendingAvatar = null;
@@ -281,6 +297,7 @@ namespace MaterialStudio
             catalog.Refresh(reg.Shaders());
             IndexShippedVariants();
             CheckVariants();
+            LoadLooks();
             if (reg.entries.Count > 0) selection.Add(reg.entries[0]);
             dirty = false;
             Debug.Log(LOG + "bound '" + (sourcePath.Length > 0 ? Path.GetFileName(sourcePath) : avatar.name) + "': " +
@@ -327,6 +344,8 @@ namespace MaterialStudio
                     string oldTex = Path.Combine(RecipeDir, Path.GetFileNameWithoutExtension(f));
                     if (Directory.Exists(oldTex) && !Directory.Exists(RecipeTexDir)) Directory.Move(oldTex, RecipeTexDir);
                     File.Delete(f);
+                    string oldLooks = Path.Combine(LooksDir, Path.GetFileName(f));
+                    if (File.Exists(oldLooks) && !File.Exists(LooksPath)) File.Move(oldLooks, LooksPath);
                     Note("Moved " + r.materials.Count + " saved edit(s) from " + Path.GetFileName(f) + " to this model's file name.");
                     return;
                 }
@@ -354,6 +373,7 @@ namespace MaterialStudio
         {
             if (r == null || boundAvatar == null) { Debug.Log(LOG + "apply skipped: " + (r == null ? "no recipe" : "no avatar")); return 0; }
             Debug.Log(LOG + "applying " + r.materials.Count + " saved material edit(s)");
+            InvalidateLooks();
             applyingRecipe = true;
             int n = 0;
             var applyNotes = new List<string>();
@@ -428,7 +448,8 @@ namespace MaterialStudio
         /// <summary>Throw away unsaved changes: back to the shipped state, then the saved file.</summary>
         void ReloadFromFile()
         {
-            if (!CanEdit()) return;
+            if (!CanEdit() || BlockedByRecording("reloading")) return;
+            InvalidateLooks();
             var ids = new List<string>();
             foreach (MatEntry e in selection) ids.Add(e.id);
             bool merged = false;
@@ -467,6 +488,8 @@ namespace MaterialStudio
             saveAt = -1f;
             // switched off = the avatar shows the SHIPPED materials; saving now would wipe the edits file
             if (!cfg.enabled) return;
+            // what is on the materials now belongs to the look being recorded
+            if (Recording) { if (manual) SetStatus("Recording a look: press Save look to keep it."); return; }
             // (object) check: the avatar GameObject may already be destroyed while its
             // materials (shared with VNyan's cached template) are still fine to read
             if ((object)boundAvatar == null || string.IsNullOrEmpty(avatarKey)) return;
@@ -485,6 +508,7 @@ namespace MaterialStudio
 
         Recipe BuildRecipe()
         {
+            SuspendLive();
             var r = new Recipe
             {
                 avatarKey = avatarKey, avatarFile = sourcePath ?? "", signature = signature,
@@ -538,6 +562,7 @@ namespace MaterialStudio
         void MarkDirty()
         {
             if (applyingRecipe) return;
+            if (Recording) { rec.changed = true; return; }
             dirty = true;
             saveAt = Time.unscaledTime + 1.5f;
         }
@@ -565,6 +590,8 @@ namespace MaterialStudio
         /// <summary>Record the state before a change. Repeated changes to the same control coalesce.</summary>
         void BeginEdit(string key, List<Material> mats)
         {
+            SuspendLive();
+            liveParts.Clear();      // the edit may change the shader a look was worked out for
             foreach (Material m in mats)
             {
                 string[] want;
@@ -604,6 +631,8 @@ namespace MaterialStudio
         {
             if (!CanEdit()) return;
             if (undo.done.Count == 0) { SetStatus("Nothing to undo."); return; }
+            SuspendLive();
+            liveParts.Clear();
             UndoStep s = undo.done[undo.done.Count - 1];
             undo.done.RemoveAt(undo.done.Count - 1);
             if (s.after == null) s.after = CaptureAll(s.mats);
@@ -619,6 +648,8 @@ namespace MaterialStudio
         {
             if (!CanEdit()) return;
             if (undo.undone.Count == 0) { SetStatus("Nothing to redo."); return; }
+            SuspendLive();
+            liveParts.Clear();
             UndoStep s = undo.undone[undo.undone.Count - 1];
             undo.undone.RemoveAt(undo.undone.Count - 1);
             for (int i = 0; i < s.mats.Count; i++) if (s.mats[i] != null && s.after != null) s.after[i].Restore(s.mats[i]);
@@ -793,7 +824,8 @@ namespace MaterialStudio
 
         void MakeUnique()
         {
-            if (!CanEdit()) return;
+            if (!CanEdit() || BlockedByRecording("splitting a material")) return;
+            InvalidateLooks();
             MatEntry e = Primary;
             if (e == null || e.mat == null) return;
             if (e.slots.Count < 2) { SetStatus("That material is used by only one slot already."); return; }
@@ -825,8 +857,10 @@ namespace MaterialStudio
                 if (e.mat == null) continue;
                 e.orig.Restore(e.mat);
                 e.unlockedPoiyomi = false;
-                if (e.unique) merged |= reg.Merge(e.mat);
+                // a look cannot change which material a slot uses, so copies stay split meanwhile
+                if (e.unique && !Recording) merged |= reg.Merge(e.mat);
             }
+            if (merged) InvalidateLooks();
             if (merged) { reg.Bind(boundAvatar); selection.Clear(); if (reg.entries.Count > 0) selection.Add(reg.entries[0]); undo.Clear(); }
             MarkDirty();
             SetStatus("Reset " + mats.Count + " material(s) to how the model shipped.");
@@ -844,6 +878,7 @@ namespace MaterialStudio
         void CopyMaterial()
         {
             if (Primary == null || Primary.mat == null) return;
+            SuspendLive();
             clipboard = MatSnapshot.Capture(Primary.mat);
             SetStatus("Copied " + Primary.mat.name + ".");
         }
@@ -926,6 +961,8 @@ namespace MaterialStudio
             if (root == null) return -1;
             try
             {
+                // the copy may share its materials with the avatar on screen
+                if (Instance != null) Instance.SuspendLive();
                 if (Instance != null && Instance.dirty) Instance.SaveRecipe();
                 string sig = MaterialRegistry.Signature(root);
                 string key = AvatarIdentity.KeyFor(sourceFile, sig);
