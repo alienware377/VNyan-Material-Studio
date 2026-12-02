@@ -58,7 +58,7 @@ namespace MaterialStudio
     public partial class MaterialStudioPlugin : MonoBehaviour, VNyanInterface.IButtonClickedHandler
     {
         public const string LOG = "[MaterialStudio] ";
-        public const string VERSION = "v1.2.0";
+        public const string VERSION = "v1.2.1";
         // GitHub repo the update check reads
         public const string REPO = "alienware377/VNyan-Material-Studio";
         const string BUTTON = "Material Studio";
@@ -178,6 +178,7 @@ namespace MaterialStudio
                 TickVariantBuild();
                 TickLookBuild();
                 TickBanner();
+                TickPoiyomi();
                 if (saveAt > 0f && Time.unscaledTime >= saveAt) { saveAt = -1f; if (cfg.autoSave) SaveRecipe(); }
                 if (window != null && window.activeSelf)
                 {
@@ -817,7 +818,7 @@ namespace MaterialStudio
             CheckVariants();
             SetStatus(done > 0
                 ? "Unlocked " + done + " Poiyomi material(s); every property now edits live. Export re-locks them."
-                : "The full Poiyomi shader is not built yet. Add your Poiyomi .unitypackage on Packages, then Build.");
+                : "The full Poiyomi shader is not built yet. The Packages tab says which Poiyomi this avatar needs and can download it; then Build.");
             if (missing > 0 && done > 0) Note(missing + " material(s) need a Poiyomi version that is not built yet.");
             RefreshAll();
         }

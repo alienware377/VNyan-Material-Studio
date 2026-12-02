@@ -252,6 +252,14 @@ namespace MaterialStudio
         /// </summary>
         public Shader Find(string name)
         {
+            Shader s = FindExact(name);
+            if (s != null) return s;
+            string alt = RecipeEngine.PoiyomiAltName(name);
+            return alt != null ? FindExact(alt) : null;
+        }
+
+        Shader FindExact(string name)
+        {
             if (string.IsNullOrEmpty(name)) return null;
             foreach (Shader s in bundleShaders) if (s != null && s.name == name) return s;
             foreach (Shader s in lockShaders) if (s != null && s.name == name) return s;

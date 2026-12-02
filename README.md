@@ -74,6 +74,13 @@ VNyan and VSeeFace both load it. Warudo character mods (`.warudo`) can be export
     changes it: on the *Packages* tab it copies the SDK parts it needs (VSF SDK, UniVRM,
     DynamicBone, your shader folders) into its own private Unity project. You can tell it to
     use your project directly instead, if you prefer.
+  - **Poiyomi 9.2 or older** in that project, if your avatar uses Poiyomi. Poiyomi 9.3 and
+    newer (10 too) need a newer Unity and stop the whole project from compiling in 2019.4
+    (errors such as *The name 'PoiContextMenus' does not exist*). The free
+    `poi_Toon_7.3.50_UpTo_9.2.79.unitypackage` from
+    [Poiyomi's releases](https://github.com/poiyomi/PoiyomiToonShader/releases) holds every
+    free version from 7.3 to 9.2. The *Packages* tab says which Poiyomi your avatar needs,
+    warns about a too-new one and can download 9.2.79 for you.
 - **Exporting from a `.warudo` file** needs a newer Unity, because Warudo mods are made with
   Unity 2021.3 or later and Unity can only open files from its own version or an older one.
   Any installed Unity from the mod's version up to VNyan's own (2022.3) works. If none is
@@ -86,7 +93,7 @@ VNyan and VSeeFace both load it. Warudo character mods (`.warudo`) can be export
 
 ## Install
 
-1. Download **`VNyan-Material-Studio-v1.2.0.zip`** from
+1. Download **`VNyan-Material-Studio-v1.2.1.zip`** from
    [Releases](https://github.com/alienware377/VNyan-Material-Studio/releases) and unzip it.
 2. Close VNyan.
 3. Run **`install.bat`**. It looks for your VNyan folder by itself (a running VNyan, VNyan's own
@@ -118,7 +125,9 @@ materials; click a material (or use **Pick on model**) and edit it on the tabs:
 Locked (optimised) Poiyomi bakes most values into the shader itself, so only properties
 marked *animated* change live; the others show a `*`. They still go into the export. To edit
 **everything** live: add your Poiyomi `.unitypackage` on *Packages*, press *Build shader
-bundle*, then press **Unlock for editing**. When you are done, **Lock & optimise** locks it
+bundle*, then press **Unlock for editing**. The *Poiyomi for this avatar* box at the top of
+*Packages* lists the Poiyomi versions your materials were locked with and whether a package
+covers them. When you are done, **Lock & optimise** locks it
 again. The export keeps each Poiyomi material locked or unlocked exactly as it is in VNyan
 (turn that option off on *Export* to export everything unlocked).
 

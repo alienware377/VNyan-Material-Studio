@@ -74,6 +74,15 @@ namespace MaterialStudio.EditorTools
 
         public static Shader FindShader(string name)
         {
+            Shader s = FindExact(name);
+            if (s != null) return s;
+            string alt = RecipeEngine.PoiyomiAltName(name);
+            return alt != null ? FindExact(alt) : null;
+        }
+
+        static Shader FindExact(string name)
+        {
+            if (string.IsNullOrEmpty(name)) return null;
             Shader s = Shader.Find(name);
             if (s != null) return s;
             foreach (string guid in AssetDatabase.FindAssets("t:Shader"))

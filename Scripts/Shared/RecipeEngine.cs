@@ -471,5 +471,33 @@ namespace MaterialStudio
         }
 
         public static bool IsLockedPoiyomi(Material m) { return PoiyomiOriginalShader(m).Length > 0; }
+
+        const string PoiPrefix = ".poiyomi/Poiyomi ";
+        const string PoiOldPrefix = ".poiyomi/Old Versions/";
+
+        /// <summary>
+        /// The other name the same Poiyomi shader goes by. Poiyomi 8.1 calls its shader
+        /// ".poiyomi/Poiyomi 8.1/Poiyomi Toon"; Poiyomi 9 ships that same version as
+        /// ".poiyomi/Old Versions/8.1/Poiyomi Toon". Materials remember the name they were
+        /// locked with, so either package can serve them. Null when there is no other name.
+        /// </summary>
+        public static string PoiyomiAltName(string name)
+        {
+            if (string.IsNullOrEmpty(name)) return null;
+            if (name.StartsWith(PoiPrefix, StringComparison.Ordinal))
+            {
+                string rest = name.Substring(PoiPrefix.Length);
+                int slash = rest.IndexOf('/');
+                if (slash <= 0 || !char.IsDigit(rest[0])) return null;
+                return PoiOldPrefix + rest;
+            }
+            if (name.StartsWith(PoiOldPrefix, StringComparison.Ordinal))
+            {
+                string rest = name.Substring(PoiOldPrefix.Length);
+                if (rest.Length == 0 || !char.IsDigit(rest[0]) || rest.IndexOf('/') <= 0) return null;
+                return PoiPrefix + rest;
+            }
+            return null;
+        }
     }
 }

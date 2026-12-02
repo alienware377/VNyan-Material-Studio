@@ -46,6 +46,7 @@
 "Scripts\MaterialStudioPlugin.Variants.cs"
 "Scripts\MaterialStudioPlugin.Power.cs"
 "Scripts\MaterialStudioPlugin.Looks.cs"
+"Scripts\MaterialStudioPlugin.Poiyomi.cs"
 "Scripts\PluginChrome.cs"
 "Scripts\MaterialStudioPlugin.Banner.cs"
 "Scripts\MaterialStudioPlugin.Warudo.cs"

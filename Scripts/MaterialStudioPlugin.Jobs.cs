@@ -92,6 +92,7 @@ namespace MaterialStudio
             float w;
             RectTransform c = TabScroll(P, 130, out w);
             float y = 4f;
+            y = BuildPoiyomiSection(c, y, w);
             Section(c, "Unity project used for shaders and export", y, w); y += 24f;
 
             Toggle direct = Ui.Check("Toggle_Direct", c, "Use my VSF SDK project directly (no private copy)", 8, y, 420, 22, cfg.useSeedDirectly, delegate (bool v) { cfg.useSeedDirectly = v; SaveConfig(); RebuildTab(); });
@@ -153,15 +154,23 @@ namespace MaterialStudio
                 PackageEntry pe = cfg.packages[i];
                 string have = pe.warudoOnly ? pe.importedStampWarudo : pe.importedStamp;
                 bool imported = !string.IsNullOrEmpty(have) && have == Stamp(pe);
-                Ui.Label("Pk" + i, c, Path.GetFileName(pe.path.TrimEnd('\\', '/')) + (pe.isFolder ? "  (folder)" : ""), 8, y, w - 230, 20, 11);
+                PoiScan ps = File.Exists(pe.path) || Directory.Exists(pe.path) ? ScanFor(pe.path, pe.isFolder) : null;
+                string what = ps != null ? ps.Describe() : "";
+                Ui.Label("Pk" + i, c, Path.GetFileName(pe.path.TrimEnd('\\', '/')) + (pe.isFolder ? "  (folder)" : "") + (what.Length > 0 ? "  -  " + what : ""), 8, y, w - 230, 20, 11);
                 Text st = Ui.Label("PkS" + i, c, !File.Exists(pe.path) && !Directory.Exists(pe.path) ? "missing" :
                     (imported ? "imported" : pe.warudoOnly ? "imports on next .warudo export" : "imports on next build"), w - 220, y, 140, 20, 10);
                 st.color = imported ? Ui.Good : Ui.Warn;
                 Ui.Button("PkX" + i, c, "Remove", w - 72, y, 66, 20, delegate { cfg.packages.Remove(pe); SaveConfig(); RebuildTab(); }, 10);
                 y += 20f;
                 Toggle wo = Ui.Check("PkW" + i, c, "Only for .warudo exports", 20, y, 260, 18, pe.warudoOnly, delegate (bool v) { pe.warudoOnly = v; SaveConfig(); RebuildTab(); });
-                if (i == 0) tips.Chip((RectTransform)wo.transform, "WarudoOnly", "Tick this for shaders that need a newer Unity than the VSF SDK's 2019.4 (Poiyomi 9 and later, for example). They then go only into the newer project .warudo exports use, so the 2019.4 project keeps working.", false);
+                if (i == 0) tips.Chip((RectTransform)wo.transform, "WarudoOnly", "Tick this for shaders that need a newer Unity than the VSF SDK's 2019.4 (Poiyomi 9.3 and later, for example; Material Studio ticks those itself). They then go only into the newer project .warudo exports use, so the 2019.4 project keeps working.", false);
                 y += 22f;
+                if (ps != null && ps.done && ps.TooNewForVsf)
+                {
+                    Text tn = Ui.Label("PkN" + i, c, "Poiyomi " + ps.Newest + " does not compile in the VSF SDK's Unity 2019.4, so it can only go into .warudo exports. For .vsfavatar work use Poiyomi " + PoiyomiHelp.FreeVersion + ".", 20, y, w - 28, 30, 10, TextAnchor.UpperLeft);
+                    tn.color = Ui.Warn;
+                    y += 32f;
+                }
             }
             Button ap = Ui.Button("Button_AddPkg", c, "Add .unitypackage", 8, y, 150, 24, delegate
             {
@@ -253,7 +262,12 @@ namespace MaterialStudio
             {
                 if (e.mat == null || e.mat.shader == null) continue;
                 string orig = RecipeEngine.PoiyomiOriginalShader(e.mat);
-                if (orig.Length > 0) set.Add(orig);
+                if (orig.Length > 0)
+                {
+                    set.Add(orig);
+                    string alt = RecipeEngine.PoiyomiAltName(orig);   // the same shader in a newer Poiyomi package
+                    if (alt != null) set.Add(alt);
+                }
                 if (catalog.IsBundleShader(e.mat.shader)) set.Add(e.mat.shader.name);
             }
             return set;
