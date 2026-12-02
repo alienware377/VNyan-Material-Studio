@@ -1,5 +1,7 @@
 # Material Studio for VNyan
 
+![Material Studio](docs/material-studio.png)
+
 **Edit your avatar's materials and shaders live inside [VNyan](https://suvidriel.itch.io/vnyan),
 keep the edits per model, and bake them into a new `.vsfavatar` with the plugin's own exporter.**
 
