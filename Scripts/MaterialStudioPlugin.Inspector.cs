@@ -8,6 +8,96 @@ namespace MaterialStudio
 {
     public partial class MaterialStudioPlugin
     {
+
+        // The Soft Dent plugin, found by type. Cached; looked for again every 10 s while it is
+        // missing, since plugins load in any order. sdVersion is "" when it cannot be read.
+        bool sdFound;
+        string sdVersion = "";
+        float sdNextLook;
+        bool sdMissLogged;
+        Action sdNoteRefresh;
+        float sdNoteTick;
+
+        /// <summary>While the window is open and Soft Dent has not turned up, re-reads the note now and then.</summary>
+        void TickSoftDentNote()
+        {
+            if (sdNoteRefresh == null || sdFound) return;
+            float now = Time.realtimeSinceStartup;
+            if (now < sdNoteTick) return;
+            sdNoteTick = now + 2f;
+            try { sdNoteRefresh(); } catch { }
+        }
+
+        bool SoftDentInstalled()
+        {
+            if (sdFound) return true;
+            float now = Time.realtimeSinceStartup;
+            if (now < sdNextLook) return false;
+            sdNextLook = now + 10f;
+            try
+            {
+                foreach (System.Reflection.Assembly a in AppDomain.CurrentDomain.GetAssemblies())
+                {
+                    Type t = null;
+                    try { t = a.GetType("SoftDent.SoftDentPlugin", false); } catch { }
+                    if (t == null) continue;
+                    sdFound = true;
+                    try
+                    {
+                        System.Reflection.FieldInfo f = t.GetField("VERSION", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static);
+                        object v = f != null ? f.GetRawConstantValue() : null;
+                        sdVersion = v as string ?? "";
+                    }
+                    catch { sdVersion = ""; }
+                    break;
+                }
+            }
+            catch { }
+            return sdFound;
+        }
+
+        /// <summary>True only when the Soft Dent plugin is there, its version reads fine and it is older than the given one.</summary>
+        bool SoftDentOlderThan(int major, int minor, int patch)
+        {
+            if (!SoftDentInstalled() || sdVersion.Length == 0) return false;
+            Version v;
+            if (!Version.TryParse(sdVersion.TrimStart('v', 'V'), out v)) return false;
+            return v < new Version(major, minor, patch);
+        }
+
+        /// <summary>Logs once when a soft dent is wanted or built in but the Soft Dent plugin is not installed.</summary>
+        void NoteSoftDentMissing()
+        {
+            if (sdMissLogged || SoftDentInstalled()) return;
+            sdMissLogged = true;
+            Debug.Log(LOG + "Soft dent is on, but the Soft Dent plugin is not installed. It comes with Soft Body Suite v3.2.0 or newer.");
+        }
+
+        /// <summary>
+        /// The one-line note beside the Soft dent tick. A lock that does not match the tick comes first,
+        /// then a missing Soft Dent plugin, then an older dent, then an older Soft Dent plugin.
+        /// </summary>
+        string SoftDentNoteText(bool want, bool has, int hookV, bool oldHook, bool locked, out bool warn)
+        {
+            warn = true;
+            if (!want && !has) { warn = false; return "off"; }
+            if (!want) return "off, but this lock still has it: lock again to remove it";
+            if (!has) return locked ? "on, but this lock does not have it yet: lock again" : "on: lock & optimise to build it in";
+            // plugins load in any order, so the missing note waits until VNyan has been up a while
+            if (!SoftDentInstalled() && Time.realtimeSinceStartup > 30f)
+            {
+                NoteSoftDentMissing();
+                return "on, but Soft Dent is not installed (get Soft Body Suite)";
+            }
+            if (oldHook && locked)
+            {
+                if (SoftDentOlderThan(3, 3, 0)) return "on, older dent: update Soft Body Suite, then lock again";
+                return "on, older dent (v" + hookV + "): lock again for the faster one";
+            }
+            warn = false;
+            if (SoftDentOlderThan(3, 3, 0)) return "on: update Soft Body Suite to v3.3.0 for the faster dent";
+            return "on: built into the locked shader";
+        }
         const float LabelW = 170f;
         const float CtlX = 182f;
         const float RowH = 28f, RowPitch = 30f;
@@ -26,6 +116,7 @@ namespace MaterialStudio
             Ui.Clear(P);
             ClosePopup();
             rowRefreshers.Clear();
+            sdNoteRefresh = null;
             float pw = RightW;
             MatEntry e = Primary;
             if (boundAvatar == null) { Ui.Label("Empty", P, "Load an avatar in VNyan first.", 10, 10, pw - 20, 24, 12); return; }
@@ -64,15 +155,34 @@ namespace MaterialStudio
             if (locked || IsUnlockedPoiyomi(m))
             {
                 bool want = m.GetTag(RecipeEngine.SoftDentTag, false, "") == "1";
-                bool has = HasSoftDentHook(m);
+                int hookV = SoftDentHookOf(m);
+                bool has = hookV > 0;
+                bool oldHook = hookV > 0 && hookV < SoftDentHookVersion;
                 Toggle sd = Ui.Check("Toggle_SoftDent", P, "Soft dent", 10, y, 110, 22, want, delegate (bool v) { SetSoftDent(v); });
                 tips.Chip((RectTransform)sd.transform, "SoftDent", "Lets the SoftDent plugin press hands and fingers into this material (skin, and the clothes over it). " +
                     "It is built into the locked shader, so ticking or unticking locks the selected materials again in the background. " +
                     "Without the SoftDent plugin it does nothing and looks the same. Leave it off for hair, jewellery and other thin parts.", false);
-                string st = want ? (has ? "on: built into the locked shader" : (locked ? "on, but this lock does not have it yet: lock again" : "on: lock & optimise to build it in"))
-                                 : (has ? "off, but this lock still has it: lock again to remove it" : "off");
-                Text sdt = Ui.Label("SoftDentNote", P, st, 124, y, pw - 134, 22, 10, TextAnchor.MiddleLeft);
-                sdt.color = want != has ? Ui.Warn : Ui.TextDim;
+                bool offerUpgrade = want && oldHook && locked;
+                bool sdWarn;
+                string st = SoftDentNoteText(want, has, hookV, oldHook, locked, out sdWarn);
+                Text sdt = Ui.Label("SoftDentNote", P, st, 124, y, offerUpgrade ? pw - 250 : pw - 134, 22, 10, TextAnchor.MiddleLeft);
+                sdt.color = sdWarn ? Ui.Warn : Ui.TextDim;
+                Action sdRefresh = delegate
+                {
+                    if (sdt == null) return;
+                    bool w2;
+                    string t2 = SoftDentNoteText(want, has, hookV, oldHook, locked, out w2);
+                    if (sdt.text != t2) { sdt.text = t2; sdt.color = w2 ? Ui.Warn : Ui.TextDim; }
+                };
+                rowRefreshers.Add(sdRefresh);
+                sdNoteRefresh = sdRefresh;
+                if (offerUpgrade)
+                {
+                    Button ug = Ui.Button("Button_SoftDentUpgrade", P, "Lock again", pw - 116, y, 106, 22, UpgradeSoftDent, 11);
+                    tips.Chip((RectTransform)ug.transform, "SoftDentUpgrade", "This lock has an older soft dent. It still works with the SoftDent plugin; locking again builds in the " +
+                        "current one, which skips far more of the work for vertices away from the hands. It unlocks and locks the selected materials that have an older dent, " +
+                        "in the background (a minute or two). Nothing happens until you press this.", false);
+                }
                 y += 26f;
             }
             if (variantWarning.Length > 0)

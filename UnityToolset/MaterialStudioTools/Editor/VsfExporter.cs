@@ -157,6 +157,7 @@ namespace MaterialStudio.EditorTools
                 }
                 else if (job.relockPoiyomi) res.notes.Add("No Poiyomi material is locked, so none were locked.");
                 SoftDentHook.NoteUnlocked(inst, res.notes);
+                SoftDentHook.NoteOlder(inst, res.notes);
 
                 // ---- 7. check + build like the VSF SDK
                 string hollow = FindNonAssets(inst);
@@ -737,8 +738,9 @@ namespace MaterialStudio.EditorTools
                     if (m.GetTag(pn + "Animated", false, "") == "2") rename = true;
                 }
             if (rename) sb.Append('|').Append(m.name).Append('|').Append(m.GetInstanceID());
-            // a soft dent material gets its own locked shader, so the hook never reaches one without it
-            if (SoftDentHook.Wants(m)) sb.Append("|softdent");
+            // a soft dent material gets its own locked shader, so the hook never reaches one without it;
+            // the hook version is part of the key so two versions never share a file
+            if (SoftDentHook.Wants(m)) sb.Append("|softdent").Append(SoftDentHook.Version);
             return sb.ToString();
         }
 

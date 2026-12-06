@@ -95,7 +95,7 @@ VNyan and VSeeFace both load it. Warudo character mods (`.warudo`) can be export
 
 ## Install
 
-1. Download **`VNyan-Material-Studio-v1.2.1.zip`** from
+1. Download **`VNyan-Material-Studio-v1.2.2.zip`** from
    [Releases](https://github.com/alienware377/VNyan-Material-Studio/releases) and unzip it.
 2. Close VNyan.
 3. Run **`install.bat`**. It looks for your VNyan folder by itself (a running VNyan, VNyan's own
@@ -137,7 +137,16 @@ again. The export keeps each Poiyomi material locked or unlocked exactly as it i
 unticking it locks the selected materials again in the background. Dent and non-dent
 materials never share a locked shader. If a shader will not compile with the dent added, it
 is locked without it and the log says so. Poiyomi's own Lock In button in Unity does not add
-the dent; lock from Material Studio, or export from it.
+the dent; lock from Material Studio, or export from it. The note beside the tick says so when the
+Soft Dent plugin is not installed, or is older than v3.3.0 (which uses the faster dent). The tick
+stays usable either way.
+
+A lock made by an earlier version of Material Studio carries an older dent. It keeps working
+with the Soft Dent plugin, and the Properties tab says so ("older dent") and shows **Lock
+again**, which locks the selected materials with the current dent (the faster one). Nothing
+locks or unlocks by itself. Unticking still removes the dent, old or new, by locking again
+without it. An export that keeps Poiyomi locked locks those materials again, so it writes the
+current dent.
 
 Before locking, the export works out from each material's values which features it uses. If
 a lock would leave one out (it would look flat), nothing is written and the log names the
@@ -202,8 +211,15 @@ are in the `Looks` folder beside it.
 ## Updates
 
 Material Studio checks this repository's releases at most every 6 hours. When a newer version
-is out, a green **Update vX** button appears at the top of the window; it opens the release
-page so you can download the new zip and run `install.bat` again. Your saved edits are kept.
+is out, a green **Update vX** button appears at the top of the window. Click it, then
+**Install update**: the new version downloads, is checked against the release, and is copied
+in when VNyan closes (the button says **Restart VNyan to finish**). If VNyan is installed in a
+protected folder such as Program Files, Windows asks for permission once at that point.
+**What's new** opens the release page instead. Your saved edits are kept.
+
+The one-click update replaces `MaterialStudio.dll` and `MaterialStudio.vnobj` only. When a
+release also changes the Unity editor scripts in `UnityToolset`, its notes say so; run
+`install.bat` from that release instead.
 
 ## Build from source
 

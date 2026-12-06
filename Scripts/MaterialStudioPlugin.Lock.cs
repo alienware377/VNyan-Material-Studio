@@ -50,11 +50,45 @@ namespace MaterialStudio
             return r;
         }
 
-        /// <summary>The material's current shader carries the current soft dent hook (version 2 has the clap wave).</summary>
-        static bool HasSoftDentHook(Material m)
+        /// <summary>
+        /// The soft dent hook version this build writes: SoftDentHook.Version in the Unity toolset,
+        /// keep the two equal. 2 has the clap wave, 3 the per-hand sphere cull.
+        /// </summary>
+        const int SoftDentHookVersion = 3;
+
+        /// <summary>
+        /// The hook version built into the material's shader: 0 = none, 1 = the first hook (it had
+        /// no version property), else the number the shader declares. The shader's own default is
+        /// read, not the material's saved value, which can be left over from an earlier shader.
+        /// </summary>
+        static int SoftDentHookOf(Material m)
         {
-            return m != null && m.shader != null && m.HasProperty("_SoftDentAmount")
-                && m.HasProperty("_SoftDentVersion") && m.GetFloat("_SoftDentVersion") >= 2f;
+            if (m == null || m.shader == null || !m.HasProperty("_SoftDentAmount")) return 0;
+            Shader sh = m.shader;
+            int n = sh.GetPropertyCount();
+            for (int i = 0; i < n; i++)
+                if (sh.GetPropertyName(i) == "_SoftDentVersion")
+                {
+                    float d = sh.GetPropertyDefaultFloatValue(i);
+                    if (d < 0.5f) d = m.GetFloat("_SoftDentVersion");   // no default reported: the saved value is all there is
+                    return Mathf.Max(1, Mathf.RoundToInt(d));
+                }
+            return 1;
+        }
+
+        /// <summary>The material's shader has a soft dent hook of any version (an older one still works).</summary>
+        static bool HasSoftDentHook(Material m) { return SoftDentHookOf(m) > 0; }
+
+        /// <summary>
+        /// Whether a LOCKED material's lock has to be redone for soft dent on/off. Switching on
+        /// only needs it when there is no hook at all (an older hook already dents), switching off
+        /// when there is any hook, and the explicit "lock again" when the hook is older than this build's.
+        /// </summary>
+        static bool NeedsSoftDentRelock(Material m, bool on, bool upgrade)
+        {
+            int v = SoftDentHookOf(m);
+            if (upgrade) return v > 0 && v < SoftDentHookVersion;
+            return on ? v == 0 : v > 0;
         }
 
         /// <summary>
@@ -62,17 +96,31 @@ namespace MaterialStudio
         /// locked shader, so materials whose lock does not match are unlocked (no Unity needed)
         /// and locked again in the background.
         /// </summary>
-        void SetSoftDent(bool on)
+        void SetSoftDent(bool on) { if (on) NoteSoftDentMissing(); ApplySoftDent(on, false); }
+
+        /// <summary>
+        /// The "lock again" button: the selected materials that are ticked and carry an older dent
+        /// are locked again so they get the current one. Only ever runs from that button.
+        /// </summary>
+        void UpgradeSoftDent() { ApplySoftDent(true, true); }
+
+        void ApplySoftDent(bool on, bool upgrade)
         {
             if (!CanEdit()) { RefreshAll(); return; }
             var mats = new List<Material>();
             foreach (MatEntry e in selection)
-                if (e.mat != null && UsesThryLock(e.mat) && !mats.Contains(e.mat)) mats.Add(e.mat);
-            if (mats.Count == 0) { SetStatus("Soft dent works on Poiyomi materials only."); RefreshAll(); return; }
+            {
+                if (e.mat == null || !UsesThryLock(e.mat) || mats.Contains(e.mat)) continue;
+                // the upgrade touches only the locked, ticked ones with an older dent
+                if (upgrade && !(RecipeEngine.IsLockedPoiyomi(e.mat) && NeedsSoftDentRelock(e.mat, true, true)
+                                 && e.mat.GetTag(RecipeEngine.SoftDentTag, false, "") == "1")) continue;
+                mats.Add(e.mat);
+            }
+            if (mats.Count == 0) { SetStatus(upgrade ? "None of the selected materials has an older dent." : "Soft dent works on Poiyomi materials only."); RefreshAll(); return; }
             if (runner.Busy) { SetStatus("A job is already running; try again when it finishes."); RefreshAll(); return; }
             bool relock = false;
             foreach (Material m in mats)
-                if ((on && IsUnlockedPoiyomi(m)) || (RecipeEngine.IsLockedPoiyomi(m) && HasSoftDentHook(m) != on)) relock = true;
+                if ((on && IsUnlockedPoiyomi(m)) || (RecipeEngine.IsLockedPoiyomi(m) && NeedsSoftDentRelock(m, on, upgrade))) relock = true;
             if (relock)
             {
                 // the lock job must be able to start, or the materials would be left unlocked
@@ -86,15 +134,23 @@ namespace MaterialStudio
                     return;
                 }
             }
-            BeginEdit(on ? "soft dent on" : "soft dent off", mats);
+            BeginEdit(upgrade ? "soft dent: lock again" : (on ? "soft dent on" : "soft dent off"), mats);
             foreach (Material m in mats) m.SetOverrideTag(RecipeEngine.SoftDentTag, on ? "1" : "");
             MarkDirty();
 
-            if (!relock) { SetStatus("Soft dent " + (on ? "on" : "off") + " for " + mats.Count + " material(s); their locked shaders already match."); RefreshAll(); return; }
+            if (!relock)
+            {
+                int older = 0;
+                if (on) foreach (Material m in mats) if (RecipeEngine.IsLockedPoiyomi(m) && SoftDentHookOf(m) < SoftDentHookVersion) older++;
+                SetStatus("Soft dent " + (on ? "on" : "off") + " for " + mats.Count + " material(s); their locked shaders already match." +
+                          (older > 0 ? " " + older + " of them have the older dent: use Lock again for the faster one." : ""));
+                RefreshAll();
+                return;
+            }
 
             bool needUnlock = false;
-            foreach (Material m in mats) if (RecipeEngine.IsLockedPoiyomi(m) && HasSoftDentHook(m) != on) needUnlock = true;
-            if (needUnlock) UnlockPoiyomi();
+            foreach (Material m in mats) if (RecipeEngine.IsLockedPoiyomi(m) && NeedsSoftDentRelock(m, on, upgrade)) needUnlock = true;
+            if (needUnlock) UnlockPoiyomi(upgrade ? mats : null);
             int ready = 0;
             foreach (Material m in mats) if (IsUnlockedPoiyomi(m)) ready++;
             if (ready == 0)
@@ -103,17 +159,20 @@ namespace MaterialStudio
                 RefreshAll();
                 return;
             }
-            StartLock(false);
+            StartLock(false, upgrade ? mats : null);
         }
 
-        /// <summary>Locks the selected unlocked Poiyomi materials (or every one on the avatar).</summary>
-        void StartLock(bool all)
+        /// <summary>
+        /// Locks the selected unlocked Poiyomi materials (or every one on the avatar); with
+        /// <paramref name="only"/> just those materials.
+        /// </summary>
+        void StartLock(bool all, List<Material> only = null)
         {
             if (runner.Busy) { SetStatus("A job is already running; try again when it finishes."); return; }
             SuspendLive();
             var entries = new List<MatEntry>();
             foreach (MatEntry e in all ? reg.entries : selection)
-                if (e.mat != null && IsUnlockedPoiyomi(e.mat) && !entries.Contains(e)) entries.Add(e);
+                if (e.mat != null && IsUnlockedPoiyomi(e.mat) && !entries.Contains(e) && (only == null || only.Contains(e.mat))) entries.Add(e);
             if (entries.Count == 0) { SetStatus(all ? "No unlocked Poiyomi materials on this avatar." : "None of the selected materials is unlocked Poiyomi."); return; }
 
             AutoPickSeedProject();

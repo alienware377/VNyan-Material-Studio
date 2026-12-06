@@ -4,6 +4,8 @@ using System.IO;
 using UnityEngine;
 using UnityEngine.UI;
 
+[assembly: System.Reflection.AssemblyInformationalVersion(MaterialStudio.MaterialStudioPlugin.VERSION)]
+
 namespace MaterialStudio
 {
     [Serializable]
@@ -58,7 +60,7 @@ namespace MaterialStudio
     public partial class MaterialStudioPlugin : MonoBehaviour, VNyanInterface.IButtonClickedHandler
     {
         public const string LOG = "[MaterialStudio] ";
-        public const string VERSION = "v1.2.1";
+        public const string VERSION = "v1.2.2";
         // GitHub repo the update check reads
         public const string REPO = "alienware377/VNyan-Material-Studio";
         const string BUTTON = "Material Studio";
@@ -186,6 +188,7 @@ namespace MaterialStudio
                     HandleHotkeys();
                     TickPick();
                     TickJobsUi();
+                    TickSoftDentNote();
                 }
             }
             catch (Exception e) { Debug.LogWarning(LOG + "Update: " + e.Message); }
@@ -789,16 +792,20 @@ namespace MaterialStudio
         }
 
         /// <summary>Swaps locked Poiyomi materials to the full shader they were locked from.</summary>
-        void UnlockPoiyomi()
+        void UnlockPoiyomi() { UnlockPoiyomi(null); }
+
+        /// <summary>As above, for just these materials (null = every selected locked one).</summary>
+        void UnlockPoiyomi(List<Material> only)
         {
             int done = 0, missing = 0;
             var mats = new List<Material>();
-            foreach (MatEntry e in selection) if (e.mat != null && RecipeEngine.IsLockedPoiyomi(e.mat)) mats.Add(e.mat);
+            foreach (MatEntry e in selection)
+                if (e.mat != null && RecipeEngine.IsLockedPoiyomi(e.mat) && (only == null || only.Contains(e.mat))) mats.Add(e.mat);
             if (mats.Count == 0) return;
             BeginEdit("unlock Poiyomi", mats);
             foreach (MatEntry e in selection)
             {
-                if (e.mat == null || !RecipeEngine.IsLockedPoiyomi(e.mat)) continue;
+                if (e.mat == null || !RecipeEngine.IsLockedPoiyomi(e.mat) || (only != null && !only.Contains(e.mat))) continue;
                 string orig = RecipeEngine.PoiyomiOriginalShader(e.mat);
                 Shader full = catalog.Find(orig);
                 if (full == null || full.name.StartsWith("Hidden/", StringComparison.Ordinal)) { missing++; continue; }
